@@ -22,6 +22,7 @@ can be measured) its real CPU.  RELAY_LOG=0 switches the blocks off.  The 10 sec
 import asyncio
 import json
 import os
+import re
 import socket
 import ssl
 import time
@@ -239,7 +240,7 @@ async def _splice(reader, writer, head, hdr, internal_port):
     await asyncio.gather(pump(reader, uw), pump(ur, writer))
 
 
-async def _fallback(writer, u, ref, rng, spec, is_head, origin, tr=rtrace.NULL):
+async def _fallback(writer, u, ref, rng, spec, is_head, origin, tr=rtrace.NULL, dn=""):
     """the normal (httpx) path: redirects, fresh links, other CDN hosts, playlists"""
     STATS["fallback"] += 1
     tr.note("normal path (httpx via worker.py): redirects / fresh link / other CDN host / playlist / error answers")
@@ -255,6 +256,8 @@ async def _fallback(writer, u, ref, rng, spec, is_head, origin, tr=rtrace.NULL):
         cc = "private, max-age=1800" if r.status_code in (200, 206) else "no-store"
         head = "HTTP/1.1 %d %s\r\n" % (r.status_code, r.reason_phrase or "OK")
         head += "".join("%s: %s\r\n" % kv for kv in keep) + "Cache-Control: %s\r\n" % cc + _cors(origin)
+        if dn and r.status_code in (200, 206):
+            head += 'Content-Disposition: attachment; filename="%s"\r\n' % dn
         head += "Access-Control-Expose-Headers: %s\r\nConnection: close\r\n\r\n" % _CORS_EXPOSE
         writer.write(head.encode("latin-1"))
         if not is_head:
@@ -661,6 +664,7 @@ async def _handle_p(reader, writer, method, target, hdr, peer, pt=False, tr=rtra
         e = (qs.get("e") or [""])[0]
         t = (qs.get("t") or [""])[0]
         q = (qs.get("q") or [""])[0]
+        dn = re.sub(r"[^A-Za-z0-9._-]+", "", (qs.get("dn") or [""])[0])[:120]    # file name: the browser SAVES the video instead of playing it
         phone_keys = pt and (qs.get("k") or [""])[0] == "1"       # the new sw.js asks for  &k=1  = "I work out the key myself"
         u = core.dec(e) if e else ""
     tr.lap("read the link parameters + decrypt the url", "e=%dB t=%dB, phone works out key: %s" % (len(e), len(t), "yes" if phone_keys else "no"))
@@ -752,6 +756,8 @@ async def _handle_p(reader, writer, method, target, hdr, peer, pt=False, tr=rtra
             head = "HTTP/1.1 %s %s\r\n" % (st[1], st[2] if len(st) > 2 else "OK")
             head += "".join("%s: %s\r\n" % kv for kv in keep)
             head += "Cache-Control: private, max-age=1800\r\n" + _cors(origin)
+            if dn and st[1] in ("200", "206"):
+                head += 'Content-Disposition: attachment; filename="%s"\r\n' % dn
             head += "Access-Control-Expose-Headers: %s\r\nConnection: close\r\n\r\n" % _CORS_EXPOSE
             writer.write(head.encode("latin-1"))
             clen = _get(rhdr, "content-length")
@@ -805,7 +811,7 @@ async def _handle_p(reader, writer, method, target, hdr, peer, pt=False, tr=rtra
             pass
     # ---- careful path -------------------------------------------------------------------------
     try:
-        r, u2, is_pl = await _fallback(writer, u, ref, rng, spec, is_head, origin, tr)
+        r, u2, is_pl = await _fallback(writer, u, ref, rng, spec, is_head, origin, tr, dn)
     except Exception as ex:
         print("[relay] upstream failed:", repr(ex)[:160], flush=True)
         tr.status = 502
