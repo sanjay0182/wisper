@@ -93,3 +93,10 @@ WORKER_TRUST_PROXY=0
 # CPU_LIMIT=11    percent of one core the relay may use (default 11, 0 = off). Over the limit the relay is paused (SIGSTOP/SIGCONT).
 # CPU_BURST=0.01  small burst allowance in cpu-seconds
 # CPU_CAP_LOG=1   log a line every 30 s: cpu used + how long the relay was paused
+
+# --- DAILY CLEAN-UP (new) ---
+# RAM works as before. Once a day maint.py deletes everything older than 1 day from the relay's memory (idle connections, DNS, TLS sessions, host memory, playlists, resolved links).
+# MAINT_EVERY=86400  seconds between clean-ups (0 = off)      MAINT_AGE=86400  data older than this is deleted
+# CPU: tracing/debug can no longer run by accident. RELAY_LOG=1 and RELAY_STATS=1 do NOTHING unless RELAY_DEBUG=1 is set too.
+#      The governor looks 10x per second while idle (was 50x).
+# RSS_SOFT_MB / RSS_HARD_MB: optional auto-restart on high RAM, OFF by default (0).

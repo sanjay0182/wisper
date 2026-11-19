@@ -53,8 +53,10 @@ async def _run_raw(port):
                                      limit=rawpipe.CHUNK * 2, backlog=256)
     import gc
     gc.collect(); gc.freeze(); gc.set_threshold(100000, 50, 50)     # almost no GC pauses/CPU
+    import maint
+    asyncio.create_task(maint.loop())                                # once a day: delete data older than 1 day
     print("[relay] raw pipe on :%s (app on 127.0.0.1:%s)" % (port, internal), flush=True)
-    if os.getenv("RELAY_STATS", "0") == "1":
+    if os.getenv("RELAY_STATS", "0") == "1" and os.getenv("RELAY_DEBUG", "0") == "1":     # debugging needs RELAY_DEBUG=1 on top, so an old .env cannot burn CPU by accident
         asyncio.create_task(rawpipe.stats_loop())
     await asyncio.gather(task, raw.serve_forever())
 
