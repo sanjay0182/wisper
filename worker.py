@@ -46,6 +46,9 @@ BASE_H = {
     "Accept": "application/json", "Content-Type": "application/json",
     "X-Request-Lang": "en", "X-Client-Info": XCI, "Accept-Language": "en-IN,en;q=0.9", **INH,
 }
+# MovieBox update (Dec 2026): /subject/play and /subject/download answer with a 23 s ad clip unless these two
+# headers are sent - and the trailing character MUST be a non-breaking space (\u00a0), not a normal space.
+MB_PLAY_H = {b"x-fetc-url": b"h5sec\xa0", b"x-fetch-thief": b"everyday\xa0"}
 # other CDN edges - when the main host answers 426/427/403 to this ip, the same path+query is tried on these
 FALLBACK_HOSTS = [h.strip() for h in os.getenv("FALLBACK_CDN_HOSTS", "cacdn.hakunaymatata.com,sbcdn5.hakunaymatata.com").split(",") if h.strip()]
 CHUNK = int(os.getenv("RELAY_CHUNK", "262144"))           # bytes handed to the server per step (bigger = far less CPU; was ~16 KB TLS records)
@@ -148,7 +151,7 @@ async def _mb(url, ref, need_resource=True):
     tok = await _token()
     fresh_tok = False
     for attempt in range(4):
-        h = {**BASE_H, "Referer": ref}
+        h = {**BASE_H, "Referer": ref, **MB_PLAY_H}
         h.pop("Content-Type", None)
         h.pop("Origin", None)
         if tok:
