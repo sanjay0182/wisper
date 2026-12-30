@@ -49,6 +49,10 @@ BASE_H = {
 # MovieBox update (Dec 2026): /subject/play and /subject/download answer with a 23 s ad clip unless these two
 # headers are sent - and the trailing character MUST be a non-breaking space (\u00a0), not a normal space.
 MB_PLAY_H = {b"x-fetc-url": b"h5sec\xa0", b"x-fetch-thief": b"everyday\xa0"}
+# Dec 30 2026: MovieBox added one more header on /subject/play ("x-fetch-thief1") AND the play call now needs
+# the query parameter  seep=all  - without it the answer is again the 23 s ad clip even with the headers above.
+MB_PLAY_H2 = {**MB_PLAY_H, b"x-fetch-thief1": b"everyday1\xa0"}
+SEEP = "&seep=all"
 # other CDN edges - when the main host answers 426/427/403 to this ip, the same path+query is tried on these
 FALLBACK_HOSTS = [h.strip() for h in os.getenv("FALLBACK_CDN_HOSTS", "cacdn.hakunaymatata.com,sbcdn5.hakunaymatata.com").split(",") if h.strip()]
 CHUNK = int(os.getenv("RELAY_CHUNK", "262144"))           # bytes handed to the server per step (bigger = far less CPU; was ~16 KB TLS records)
@@ -146,12 +150,12 @@ async def _domain():
     return dom
 
 
-async def _mb(url, ref, need_resource=True):
+async def _mb(url, ref, need_resource=True, play=False):
     """MovieBox GET from THIS ip (token + India headers) -> data dict or {}"""
     tok = await _token()
     fresh_tok = False
     for attempt in range(4):
-        h = {**BASE_H, "Referer": ref, **MB_PLAY_H}
+        h = {**BASE_H, "Referer": ref, **(MB_PLAY_H2 if play else MB_PLAY_H)}
         h.pop("Content-Type", None)
         h.pop("Origin", None)
         if tok:
@@ -192,7 +196,7 @@ async def _play(spec):
     s, d = spec.get("s"), spec.get("d")
     se, ep = int(spec.get("se") or 0), int(spec.get("ep") or 0)
     ref, tpl = _play_urls(dom, s, d, se, ep)
-    return await _mb(tpl % (dom, "play", s, se, ep, d), ref)
+    return await _mb(tpl % (dom, "play", s, se, ep, d) + SEEP, ref, play=True)
 
 
 def _pick(pd, spec):
@@ -259,7 +263,10 @@ async def _relay_data(request, kind, subjectId, se, ep, detailPath):
         return JSONResponse({"ok": False}, status_code=403, headers=no)
     dom = await _domain()
     ref, tpl = _play_urls(dom, subjectId, detailPath, se, ep)
-    data = await _mb(tpl % (dom, kind, subjectId, se, ep, detailPath), ref, need_resource=(kind == "play"))
+    url = tpl % (dom, kind, subjectId, se, ep, detailPath)
+    if kind == "play":
+        url += SEEP
+    data = await _mb(url, ref, need_resource=(kind == "play"), play=(kind == "play"))
     ok = bool(data.get("hasResource")) if kind == "play" else bool(data.get("downloads"))
     return JSONResponse({"ok": ok, "data": data, "domain": dom}, headers=no)
 
